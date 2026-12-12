@@ -49,9 +49,10 @@ exports.getDiseasePrediction = async (req, res) => {
       dietType: foodHabits?.dietType || 'non-vegetarian',
       junkFoodFrequency: foodHabits?.junkFoodFrequency || 'weekly',
       sugarIntake: foodHabits?.sugarIntake || 'moderate',
-      familyDiabetes: familyHistory?.diabetes?.exists || false,
-      familyHeartDisease: familyHistory?.heartDisease?.exists || false,
-      familyHypertension: familyHistory?.hypertension?.exists || false,
+      // FamilyHistory stores each condition as a Boolean
+      familyDiabetes: familyHistory?.diabetes === true,
+      familyHeartDisease: familyHistory?.heartDisease === true,
+      familyHypertension: familyHistory?.hypertension === true,
       diseaseType
     };
 

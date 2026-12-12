@@ -142,11 +142,23 @@ exports.getMedicalHistory = async (req, res) => {
   }
 };
 
+const FAMILY_CONDITIONS = ['diabetes', 'heartDisease', 'hypertension', 'cancer', 'thyroid', 'obesity', 'mentalHealth'];
+
 // @desc    Create/Update family history
 // @route   POST /api/profile/family
 exports.upsertFamilyHistory = async (req, res) => {
   try {
     const data = { ...req.body, userId: req.userId, updatedAt: new Date() };
+
+    // The schema stores each condition as a Boolean. Accept the
+    // `{ exists: boolean }` shape the Profile page sends as well, instead of
+    // failing the Boolean cast with a 500.
+    for (const condition of FAMILY_CONDITIONS) {
+      const value = data[condition];
+      if (value && typeof value === 'object' && 'exists' in value) {
+        data[condition] = value.exists === true;
+      }
+    }
     
     const history = await FamilyHistory.findOneAndUpdate(
       { userId: req.userId },
