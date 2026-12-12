@@ -1,13 +1,25 @@
 const axios = require('axios');
 const { Prediction, HealthProfile, LifestyleHabits, FoodHabits, MedicalHistory, FamilyHistory } = require('../models');
 
+const { parseBoundedInt } = require('../utils/validation');
+
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:5001';
+
+const DISEASE_TYPES = ['diabetes', 'heart_disease', 'obesity', 'sleep_disorder'];
+const PREDICTION_TYPES = [...DISEASE_TYPES, 'symptom_analysis'];
+const MAX_SYMPTOMS = 50;
 
 // @desc    Get disease risk prediction
 // @route   POST /api/predictions/disease
 exports.getDiseasePrediction = async (req, res) => {
   try {
     const { diseaseType } = req.body; // diabetes, heart_disease, obesity, sleep_disorder
+
+    if (!DISEASE_TYPES.includes(diseaseType)) {
+      return res.status(400).json({
+        message: `diseaseType must be one of: ${DISEASE_TYPES.join(', ')}`
+      });
+    }
 
     // Gather all user data
     const [healthProfile, lifestyleHabits, foodHabits, medicalHistory, familyHistory] = await Promise.all([
@@ -80,8 +92,16 @@ exports.analyzeSymptoms = async (req, res) => {
   try {
     const { symptoms } = req.body; // Array of symptoms
 
-    if (!symptoms || symptoms.length === 0) {
+    if (!Array.isArray(symptoms) || symptoms.length === 0) {
       return res.status(400).json({ message: 'Please provide symptoms' });
+    }
+
+    if (symptoms.length > MAX_SYMPTOMS) {
+      return res.status(400).json({ message: `A maximum of ${MAX_SYMPTOMS} symptoms is allowed` });
+    }
+
+    if (!symptoms.every(s => typeof s === 'string' && s.trim() !== '')) {
+      return res.status(400).json({ message: 'Each symptom must be a non-empty string' });
     }
 
     const healthProfile = await HealthProfile.findOne({ userId: req.userId });
@@ -124,14 +144,23 @@ exports.analyzeSymptoms = async (req, res) => {
 // @route   GET /api/predictions
 exports.getPredictions = async (req, res) => {
   try {
-    const { type, limit = 10 } = req.query;
+    const { type } = req.query;
+    const limit = parseBoundedInt(req.query.limit, { defaultValue: 10, min: 1, max: 100 });
     
     const query = { userId: req.userId };
-    if (type) query.type = type;
+    if (type !== undefined) {
+      // Reject non-string values such as ?type[$ne]=x (query operator injection)
+      if (typeof type !== 'string' || !PREDICTION_TYPES.includes(type)) {
+        return res.status(400).json({
+          message: `type must be one of: ${PREDICTION_TYPES.join(', ')}`
+        });
+      }
+      query.type = type;
+    }
 
     const predictions = await Prediction.find(query)
       .sort({ createdAt: -1 })
-      .limit(parseInt(limit));
+      .limit(limit);
 
     res.json({ success: true, predictions });
   } catch (error) {
@@ -144,10 +173,8 @@ exports.getPredictions = async (req, res) => {
 // @route   GET /api/predictions/summary
 exports.getPredictionSummary = async (req, res) => {
   try {
-    const diseaseTypes = ['diabetes', 'heart_disease', 'obesity', 'sleep_disorder'];
-    
     const latestPredictions = await Promise.all(
-      diseaseTypes.map(type =>
+      DISEASE_TYPES.map(type =>
         Prediction.findOne({ userId: req.userId, type })
           .sort({ createdAt: -1 })
           .select('type riskLevel riskScore probability createdAt')

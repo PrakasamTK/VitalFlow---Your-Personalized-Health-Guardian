@@ -1,4 +1,9 @@
 const { DailyLog, HealthScore, Streak } = require('../models');
+const { pick, parseDate, parseBoundedInt, handleControllerError } = require('../utils/validation');
+
+// Fields a client is allowed to set on a daily log. Server-owned fields
+// (userId, _id, date, createdAt) are deliberately excluded.
+const LOG_FIELDS = ['sleepHours', 'sleepQuality', 'meals', 'exercise', 'waterIntake', 'mood', 'symptoms', 'notes'];
 
 // @desc    Create daily log
 // @route   POST /api/logs
@@ -13,15 +18,17 @@ exports.createDailyLog = async (req, res) => {
       date: { $gte: today, $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000) }
     });
 
+    const updates = pick(req.body, LOG_FIELDS);
+
     if (log) {
       // Update existing log
-      Object.assign(log, req.body);
+      Object.assign(log, updates);
       await log.save();
     } else {
       // Create new log
       log = new DailyLog({
+        ...updates,
         userId: req.userId,
-        ...req.body,
         date: new Date()
       });
       await log.save();
@@ -35,8 +42,7 @@ exports.createDailyLog = async (req, res) => {
 
     res.json({ success: true, log });
   } catch (error) {
-    console.error('Create daily log error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Create daily log');
   }
 };
 
@@ -67,11 +73,16 @@ exports.getLogsByDateRange = async (req, res) => {
     
     const query = { userId: req.userId };
     
-    if (startDate && endDate) {
-      query.date = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      };
+    if (startDate || endDate) {
+      const start = parseDate(startDate);
+      const end = parseDate(endDate);
+      if (!start || !end) {
+        return res.status(400).json({ message: 'startDate and endDate must both be valid dates' });
+      }
+      if (start > end) {
+        return res.status(400).json({ message: 'startDate must not be after endDate' });
+      }
+      query.date = { $gte: start, $lte: end };
     }
 
     const logs = await DailyLog.find(query).sort({ date: -1 }).limit(30);
@@ -86,7 +97,10 @@ exports.getLogsByDateRange = async (req, res) => {
 // @route   GET /api/logs/:date
 exports.getLogByDate = async (req, res) => {
   try {
-    const date = new Date(req.params.date);
+    const date = parseDate(req.params.date);
+    if (!date) {
+      return res.status(400).json({ message: 'Invalid date' });
+    }
     date.setHours(0, 0, 0, 0);
 
     const log = await DailyLog.findOne({
@@ -107,8 +121,8 @@ exports.updateDailyLog = async (req, res) => {
   try {
     const log = await DailyLog.findOneAndUpdate(
       { _id: req.params.id, userId: req.userId },
-      req.body,
-      { new: true }
+      pick(req.body, LOG_FIELDS),
+      { new: true, runValidators: true }
     );
 
     if (!log) {
@@ -120,8 +134,7 @@ exports.updateDailyLog = async (req, res) => {
 
     res.json({ success: true, log });
   } catch (error) {
-    console.error('Update daily log error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Update daily log');
   }
 };
 
@@ -134,7 +147,7 @@ async function updateHealthScore(userId, log) {
   let sleepScore = 0;
   if (log.sleepHours) {
     if (log.sleepHours >= 7 && log.sleepHours <= 9) sleepScore = 25;
-    else if (log.sleepHours >= 6 || log.sleepHours <= 10) sleepScore = 20;
+    else if (log.sleepHours >= 6 && log.sleepHours <= 10) sleepScore = 20;
     else if (log.sleepHours >= 5) sleepScore = 15;
     else sleepScore = 10;
     
@@ -288,9 +301,9 @@ exports.getStreaks = async (req, res) => {
 // @route   GET /api/logs/health-scores
 exports.getHealthScores = async (req, res) => {
   try {
-    const { days = 7 } = req.query;
+    const days = parseBoundedInt(req.query.days, { defaultValue: 7, min: 1, max: 365 });
     const startDate = new Date();
-    startDate.setDate(startDate.getDate() - parseInt(days));
+    startDate.setDate(startDate.getDate() - days);
 
     const scores = await HealthScore.find({
       userId: req.userId,

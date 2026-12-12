@@ -21,7 +21,10 @@ router.post('/login', [
 router.get('/me', auth, authController.getMe);
 
 // @route   PUT /api/auth/update
-router.put('/update', auth, authController.updateUser);
+router.put('/update', auth, [
+  body('name').optional().trim().notEmpty().withMessage('Name cannot be empty'),
+  body('email').optional().trim().isEmail().withMessage('Please enter a valid email').toLowerCase()
+], authController.updateUser);
 
 // @route   PUT /api/auth/change-password
 router.put('/change-password', auth, [
