@@ -1,4 +1,9 @@
 require('dotenv').config();
+const { assertValidEnv } = require('./config/env');
+
+// Fail fast with a clear message if required configuration is missing
+assertValidEnv();
+
 const app = require('./app');
 const connectDB = require('./config/db');
 

@@ -556,4 +556,10 @@ def predict_symptoms():
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5001, debug=True)
+    # Debug mode enables the interactive Werkzeug debugger, which allows
+    # arbitrary code execution, so it must never be on by default or exposed
+    # on all interfaces. Opt in locally with FLASK_DEBUG=1.
+    debug = os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true', 'yes')
+    host = os.environ.get('ML_HOST', '127.0.0.1')
+    port = int(os.environ.get('ML_PORT', '5001'))
+    app.run(host=host, port=port, debug=debug)
