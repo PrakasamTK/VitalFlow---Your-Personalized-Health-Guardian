@@ -199,6 +199,9 @@ async function updateHealthScore(userId, log) {
       dietScore,
       exerciseScore,
       symptomsScore,
+      // findOneAndUpdate does not run the schema's pre('save') hook, so the
+      // total must be computed here or it stays at its default of 0
+      totalScore: sleepScore + dietScore + exerciseScore + symptomsScore,
       breakdown: {
         sleepDetails: `${log.sleepHours || 0} hours, ${log.sleepQuality || 'not recorded'}`,
         dietDetails: `${log.meals?.length || 0} meals logged`,
