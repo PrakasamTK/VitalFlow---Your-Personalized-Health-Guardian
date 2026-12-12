@@ -1,4 +1,5 @@
 const { HealthProfile, LifestyleHabits, FoodHabits, MedicalHistory, FamilyHistory, User } = require('../models');
+const { handleControllerError } = require('../utils/validation');
 
 // @desc    Create/Update health profile
 // @route   POST /api/profile/health
@@ -11,9 +12,11 @@ exports.upsertHealthProfile = async (req, res) => {
     if (profile) {
       if (dateOfBirth) profile.dateOfBirth = dateOfBirth;
       if (age) profile.age = age;
-      profile.gender = gender;
-      profile.height = height;
-      profile.weight = weight;
+      // Only overwrite fields that were sent, so partial updates don't
+      // wipe required fields and fail validation
+      if (gender !== undefined) profile.gender = gender;
+      if (height !== undefined) profile.height = height;
+      if (weight !== undefined) profile.weight = weight;
       if (bloodType) profile.bloodType = bloodType;
       if (bloodGroup) profile.bloodGroup = bloodGroup;
       await profile.save();
@@ -33,8 +36,7 @@ exports.upsertHealthProfile = async (req, res) => {
 
     res.json({ success: true, profile });
   } catch (error) {
-    console.error('Health profile error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Health profile');
   }
 };
 
@@ -64,8 +66,7 @@ exports.upsertLifestyleHabits = async (req, res) => {
 
     res.json({ success: true, habits });
   } catch (error) {
-    console.error('Lifestyle habits error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Lifestyle habits');
   }
 };
 
@@ -95,8 +96,7 @@ exports.upsertFoodHabits = async (req, res) => {
 
     res.json({ success: true, habits });
   } catch (error) {
-    console.error('Food habits error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Food habits');
   }
 };
 
@@ -126,8 +126,7 @@ exports.upsertMedicalHistory = async (req, res) => {
 
     res.json({ success: true, history });
   } catch (error) {
-    console.error('Medical history error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Medical history');
   }
 };
 
@@ -143,11 +142,23 @@ exports.getMedicalHistory = async (req, res) => {
   }
 };
 
+const FAMILY_CONDITIONS = ['diabetes', 'heartDisease', 'hypertension', 'cancer', 'thyroid', 'obesity', 'mentalHealth'];
+
 // @desc    Create/Update family history
 // @route   POST /api/profile/family
 exports.upsertFamilyHistory = async (req, res) => {
   try {
     const data = { ...req.body, userId: req.userId, updatedAt: new Date() };
+
+    // The schema stores each condition as a Boolean. Accept the
+    // `{ exists: boolean }` shape the Profile page sends as well, instead of
+    // failing the Boolean cast with a 500.
+    for (const condition of FAMILY_CONDITIONS) {
+      const value = data[condition];
+      if (value && typeof value === 'object' && 'exists' in value) {
+        data[condition] = value.exists === true;
+      }
+    }
     
     const history = await FamilyHistory.findOneAndUpdate(
       { userId: req.userId },
@@ -160,8 +171,7 @@ exports.upsertFamilyHistory = async (req, res) => {
 
     res.json({ success: true, history, onboardingComplete: true });
   } catch (error) {
-    console.error('Family history error:', error);
-    res.status(500).json({ message: 'Server error' });
+    handleControllerError(res, error, 'Family history');
   }
 };
 
